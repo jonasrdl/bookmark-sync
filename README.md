@@ -4,6 +4,22 @@ Bookmark Sync is a command-line tool that copies bookmarks between web browsers.
 It supports Firefox and the Chromium based browsers Google Chrome, Chromium,
 Brave, Microsoft Edge and Vivaldi on macOS, Linux and Windows.
 
+```mermaid
+flowchart LR
+    SRC[("<b>Source browser</b><br/>Bookmarks / places.sqlite")]
+    DST[("<b>Destination browser</b><br/>Bookmarks / places.sqlite")]
+    T1["bookmark.Tree"]
+    T2["bookmark.Tree"]
+    MERGE{{"<b>bookmark.Merge</b><br/>add missing URLs<br/>keep folders"}}
+    OUT[("<b>Destination browser</b><br/>+ new bookmarks")]
+
+    SRC -->|"Read()"| T1
+    DST -->|"Open()"| T2
+    T1 --> MERGE
+    T2 --> MERGE
+    MERGE -->|"Save()<br/>backup → write"| OUT
+```
+
 ## Table of Contents
 - [Installation](#installation)
 - [Usage](#usage)
@@ -75,21 +91,7 @@ bookmarks created in the browser.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    SRC[("<b>Source browser</b><br/>Bookmarks / places.sqlite")]
-    DST[("<b>Destination browser</b><br/>Bookmarks / places.sqlite")]
-    T1["bookmark.Tree"]
-    T2["bookmark.Tree"]
-    MERGE{{"<b>bookmark.Merge</b><br/>add missing URLs<br/>keep folders"}}
-    OUT[("<b>Destination browser</b><br/>+ new bookmarks")]
-
-    SRC -->|"Read()"| T1
-    DST -->|"Open()"| T2
-    T1 --> MERGE
-    T2 --> MERGE
-    MERGE -->|"Save()<br/>backup → write"| OUT
-```
+The diagram at the top shows how a sync works.
 
 | Package | Responsibility |
 | --- | --- |
