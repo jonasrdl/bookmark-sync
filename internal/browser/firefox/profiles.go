@@ -11,7 +11,6 @@ import (
 	"github.com/jonasrdl/bookmark-sync/internal/browser"
 )
 
-// defaultDataDir returns the directory that contains profiles.ini.
 func defaultDataDir() string {
 	home, _ := os.UserHomeDir()
 	var candidates []string
@@ -50,7 +49,7 @@ type iniSection struct {
 }
 
 func parseINI(path string) ([]iniSection, error) {
-	f, err := os.Open(path) //nolint:gosec // path is inside the Firefox data directory
+	f, err := os.Open(path) //nolint:gosec
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +72,8 @@ func parseINI(path string) ([]iniSection, error) {
 	return sections, scanner.Err()
 }
 
-// readProfiles parses profiles.ini in dataDir. The default profile is the one
-// of the [Install...] section (used by Firefox 67 and later) or the profile
-// marked with Default=1.
+// Since Firefox 67 the default profile is stored per installation in an
+// [Install...] section; Default=1 in a [Profile...] section is the legacy marker.
 func readProfiles(dataDir string) ([]browser.Profile, error) {
 	sections, err := parseINI(filepath.Join(dataDir, "profiles.ini"))
 	if errors.Is(err, os.ErrNotExist) {

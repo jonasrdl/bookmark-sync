@@ -1,7 +1,7 @@
 package chromium
 
 import (
-	"crypto/md5" //nolint:gosec // Chromium uses MD5 for the bookmarks checksum
+	"crypto/md5" //nolint:gosec
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
@@ -17,7 +17,7 @@ type checksum struct {
 }
 
 func newChecksum() *checksum {
-	return &checksum{h: md5.New()} //nolint:gosec // see import
+	return &checksum{h: md5.New()} //nolint:gosec
 }
 
 func (c *checksum) urlNode(id, title, url string) {

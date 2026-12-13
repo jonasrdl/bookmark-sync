@@ -6,18 +6,16 @@ import (
 	"runtime"
 )
 
-// Variant describes a Chromium based browser.
 type Variant struct {
 	Name        string
 	DisplayName string
-	// dirs returns the candidate user data directories for the current OS.
-	dirs func(env environment) []string
+	dirs        func(env environment) []string
 }
 
 type environment struct {
 	home         string
-	configHome   string // $XDG_CONFIG_HOME on Linux
-	localAppData string // %LOCALAPPDATA% on Windows
+	configHome   string
+	localAppData string
 	goos         string
 }
 
@@ -60,7 +58,6 @@ func dirs(darwin, windows string, linux ...string) func(environment) []string {
 	}
 }
 
-// Variants are all supported Chromium based browsers.
 var Variants = []Variant{
 	{
 		Name:        "chrome",
@@ -93,8 +90,6 @@ var Variants = []Variant{
 	},
 }
 
-// dataDir returns the first existing candidate directory, or the first
-// candidate if none exists.
 func (v Variant) dataDir(env environment) string {
 	candidates := v.dirs(env)
 	for _, d := range candidates {

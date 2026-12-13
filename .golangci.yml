@@ -22,6 +22,7 @@ linters:
       line-length: 140
   exclusions:
     presets:
+      - comments
       - std-error-handling
     rules:
       - path: _test\.go

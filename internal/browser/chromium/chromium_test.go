@@ -3,6 +3,7 @@ package chromium
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,7 +49,6 @@ func TestChecksumMatchesChromium(t *testing.T) {
 		t.Errorf("checksum = %s, want %s (as computed by Chromium)", got, want)
 	}
 
-	// Without changes the file content stays the same.
 	var before, after any
 	_ = json.Unmarshal(data, &before)
 	_ = json.Unmarshal(out, &after)
@@ -143,7 +143,6 @@ func TestSaveAddsBookmarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The stored checksum must match the content.
 	out, _ := f.encode(time.Now())
 	if storedChecksum(t, out) != storedChecksum(t, data) {
 		t.Error("stored checksum does not match the content")
@@ -168,7 +167,6 @@ func TestSaveAddsBookmarks(t *testing.T) {
 	if len(folder.Children) != 3 || folder.Children[2].Title != "Rust" {
 		t.Errorf("folder = %+v", folder.Children)
 	}
-	// Unknown fields of existing nodes are kept.
 	if _, ok := folder.Children[0].Native.(map[string]json.RawMessage)["meta_info"]; !ok {
 		t.Error("meta_info of existing bookmark was lost")
 	}
@@ -176,7 +174,6 @@ func TestSaveAddsBookmarks(t *testing.T) {
 		t.Errorf("new folder = %+v", got)
 	}
 
-	// Saving again does not duplicate anything.
 	if _, err := s.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -231,16 +228,70 @@ func TestAccountBookmarksAreRead(t *testing.T) {
 }
 
 func TestOpenFailsWhileRunning(t *testing.T) {
-	b, p := setupProfile(t, readFixture(t))
-	if err := os.Symlink("host-1234", filepath.Join(b.DataDir(), "SingletonLock")); err != nil {
+	host, err := os.Hostname()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Open(p); !errors.Is(err, browser.ErrRunning) {
-		t.Errorf("err = %v, want ErrRunning", err)
+	for _, tc := range []struct {
+		target  string
+		running bool
+	}{
+		{fmt.Sprintf("%s-%d", host, os.Getpid()), true},
+		{"other-host-1234", true},
+		{host + "-999999999", false},
+	} {
+		b, p := setupProfile(t, readFixture(t))
+		if err := os.Symlink(tc.target, filepath.Join(b.DataDir(), "SingletonLock")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := b.Open(p)
+		if got := errors.Is(err, browser.ErrRunning); got != tc.running {
+			t.Errorf("lock %s: err = %v, want running = %v", tc.target, err, tc.running)
+		}
+		if _, err := b.Read(p); err != nil {
+			t.Error(err)
+		}
 	}
-	// Reading still works.
-	if _, err := b.Read(p); err != nil {
-		t.Error(err)
+}
+
+func TestAccountBookmarksAreNotDuplicated(t *testing.T) {
+	b, p := setupProfile(t, readFixture(t))
+	account := `{"roots":{"bookmark_bar":{"id":"1","name":"Bar","type":"folder","children":[
+		{"id":"5","name":"Account","type":"url","url":"https://account.example/"}]}},"version":1}`
+	if err := os.WriteFile(filepath.Join(p.Path, accountBookmarksFile), []byte(account), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := b.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &bookmark.Tree{Toolbar: &bookmark.Node{Folder: true, Children: []*bookmark.Node{
+		{Title: "Account", URL: "https://account.example/"},
+		{Title: "New", URL: "https://new.example/"},
+	}}}
+	res := bookmark.Merge(s.Tree(), src, bookmark.Options{Known: s.Known()})
+	if len(res.Added) != 1 || res.Added[0].URL != "https://new.example/" {
+		t.Errorf("added = %+v", res.Added)
+	}
+}
+
+func TestNewIDsSkipUnknownRoots(t *testing.T) {
+	data := `{"roots":{
+		"bookmark_bar":{"id":"1","name":"Bar","type":"folder","children":[]},
+		"other":{"id":"2","name":"Other","type":"folder","children":[]},
+		"synced":{"id":"3","name":"Mobile","type":"folder","children":[]},
+		"workspaces":{"id":"40","type":"folder","children":[{"id":"77","type":"url","url":"https://x.example/"}]}
+	},"version":1}`
+	f, err := parseFile([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tree.Toolbar.Children = append(f.tree.Toolbar.Children, &bookmark.Node{Title: "N", URL: "https://n.example/"})
+	if _, err := f.encode(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.tree.Toolbar.Children[0].ID; got != "78" {
+		t.Errorf("new id = %s, want 78", got)
 	}
 }
 

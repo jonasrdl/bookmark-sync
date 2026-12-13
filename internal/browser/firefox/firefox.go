@@ -1,5 +1,3 @@
-// Package firefox reads and writes Firefox bookmarks, which are stored in the
-// places.sqlite database of a profile.
 package firefox
 
 import (
@@ -8,13 +6,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
+	_ "modernc.org/sqlite" // database/sql driver
 
 	"github.com/jonasrdl/bookmark-sync/internal/bookmark"
 	"github.com/jonasrdl/bookmark-sync/internal/browser"
@@ -22,7 +21,6 @@ import (
 
 const placesFile = "places.sqlite"
 
-// GUIDs of the root folders.
 const (
 	guidMenu    = "menu________"
 	guidToolbar = "toolbar_____"
@@ -30,40 +28,29 @@ const (
 	guidMobile  = "mobile______"
 )
 
-// Values of moz_bookmarks.type.
 const (
 	typeBookmark = 1
 	typeFolder   = 2
 )
 
-// syncStatusNew marks items that Firefox Sync has not uploaded yet.
 const syncStatusNew = 1
 
-// Browser is Firefox.
 type Browser struct {
 	dataDir string
 }
 
-// New returns Firefox with the default data directory of the current OS.
 func New() *Browser { return &Browser{dataDir: defaultDataDir()} }
 
-// NewWithDataDir returns Firefox with the directory that contains profiles.ini.
 func NewWithDataDir(dir string) *Browser { return &Browser{dataDir: dir} }
 
-// Name implements browser.Browser.
 func (b *Browser) Name() string { return "firefox" }
 
-// DisplayName implements browser.Browser.
 func (b *Browser) DisplayName() string { return "Firefox" }
 
-// DataDir implements browser.Browser.
 func (b *Browser) DataDir() string { return b.dataDir }
 
-// Profiles implements browser.Browser.
 func (b *Browser) Profiles() ([]browser.Profile, error) { return readProfiles(b.dataDir) }
 
-// Accepts implements browser.Browser. Internal pages of other browsers cannot
-// be opened in Firefox.
 func (b *Browser) Accepts(u string) bool {
 	lower := strings.ToLower(u)
 	for _, prefix := range []string{
@@ -77,29 +64,42 @@ func (b *Browser) Accepts(u string) bool {
 	return true
 }
 
-// Read implements browser.Browser. The database is copied first, because
-// Firefox locks it while it is running.
+// Firefox locks places.sqlite while it runs, so a copy is read. The copy is
+// not atomic and may be inconsistent if Firefox writes meanwhile; retry then.
 func (b *Browser) Read(p browser.Profile) (*bookmark.Tree, error) {
 	path := filepath.Join(p.Path, placesFile)
 	if !browser.Exists(path) {
 		return nil, fmt.Errorf("%s not found in profile %s", placesFile, p)
 	}
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		var tree *bookmark.Tree
+		if tree, err = readCopy(path); err == nil {
+			return tree, nil
+		}
+	}
+	return nil, fmt.Errorf("%w (if this keeps happening, quit Firefox and try again)", err)
+}
+
+func readCopy(path string) (*bookmark.Tree, error) {
 	tmp, err := os.MkdirTemp("", "bookmark-sync-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp) //nolint:errcheck // best effort cleanup
+	defer os.RemoveAll(tmp) //nolint:errcheck
 	copyPath := filepath.Join(tmp, placesFile)
 	if err := browser.CopyFile(path, copyPath); err != nil {
 		return nil, err
 	}
-	// Recent changes may only be in the write-ahead log.
 	if browser.Exists(path + "-wal") {
 		if err := browser.CopyFile(path+"-wal", copyPath+"-wal"); err != nil {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", "file:"+copyPath)
+	db, err := sql.Open("sqlite", dsn(copyPath, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,6 @@ func (b *Browser) Read(p browser.Profile) (*bookmark.Tree, error) {
 	return readTree(db)
 }
 
-// Open implements browser.Browser.
 func (b *Browser) Open(p browser.Profile) (browser.Store, error) {
 	if profileLocked(p.Path) {
 		return nil, fmt.Errorf("%w: please quit Firefox first", browser.ErrRunning)
@@ -116,7 +115,7 @@ func (b *Browser) Open(p browser.Profile) (browser.Store, error) {
 	if !browser.Exists(path) {
 		return nil, fmt.Errorf("%s not found in profile %s (start Firefox once to create it)", placesFile, p)
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(2000)&_txlock=immediate")
+	db, err := sql.Open("sqlite", dsn(path, "_pragma=busy_timeout(2000)&_txlock=immediate"))
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +137,17 @@ func (b *Browser) Open(p browser.Profile) (browser.Store, error) {
 		return nil, err
 	}
 	return &store{db: db, path: path, tree: tree}, nil
+}
+
+func dsn(path, query string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p, RawQuery: query}).String()
 }
 
 func isBusy(err error) bool {
@@ -222,6 +232,8 @@ type store struct {
 
 func (s *store) Tree() *bookmark.Tree { return s.tree }
 
+func (s *store) Known() []string { return nil }
+
 func (s *store) Close() error { return s.db.Close() }
 
 func (s *store) Save() (string, error) {
@@ -248,8 +260,6 @@ func (s *store) Save() (string, error) {
 	if err := tx.Commit(); err != nil {
 		return backup, err
 	}
-	// Firefox may have kept a checkpointed WAL; flush our changes into the
-	// main database file.
 	_, _ = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 	return backup, nil
 }
@@ -292,7 +302,6 @@ func (w *writer) columns(table string) (map[string]bool, error) {
 	return cols, rows.Err()
 }
 
-// folder inserts all new descendants of an existing folder.
 func (w *writer) folder(n *bookmark.Node) error {
 	parentID, err := strconv.ParseInt(n.ID, 10, 64)
 	if err != nil {
@@ -369,8 +378,6 @@ func (w *writer) insert(n *bookmark.Node, parent, position int64) error {
 	return err
 }
 
-// place returns the moz_places id for the URL of n, creating the entry if
-// necessary.
 func (w *writer) place(n *bookmark.Node) (int64, error) {
 	hash := urlHash(n.URL)
 	var id int64
@@ -404,8 +411,7 @@ func (w *writer) place(n *bookmark.Node) (int64, error) {
 			vals = append(vals, originID)
 		}
 	}
-	// Only fixed column names are formatted into the query.
-	query := fmt.Sprintf( //nolint:gosec // see above
+	query := fmt.Sprintf( //nolint:gosec
 		"INSERT INTO moz_places (%s) VALUES (?%s)",
 		strings.Join(cols, ", "), strings.Repeat(", ?", len(cols)-1))
 	res, err := w.tx.Exec(query, vals...)
@@ -430,7 +436,6 @@ func (w *writer) origin(u string) (int64, error) {
 	return id, err
 }
 
-// newGUID returns a random 12 character GUID as used by Places.
 func newGUID() string {
 	var b [9]byte
 	_, _ = rand.Read(b[:])

@@ -37,7 +37,7 @@ func TestMerge(t *testing.T) {
 	}
 	src := &Tree{
 		Toolbar: folder("bar",
-			link("Go (dup)", "HTTPS://GO.DEV"), // duplicate, differently spelled
+			link("Go (dup)", "HTTPS://GO.DEV"),
 			folder("News",
 				link("HN", "https://news.ycombinator.com/"),
 				link("LWN", "https://lwn.net/"),
@@ -77,7 +77,6 @@ func TestMerge(t *testing.T) {
 		t.Error("toolbar marked as changed although nothing was added directly")
 	}
 
-	// A second merge adds nothing.
 	if res := Merge(dst, src, opts); len(res.Added) != 0 || res.Folders != 0 {
 		t.Errorf("second merge added %d bookmarks, %d folders", len(res.Added), res.Folders)
 	}

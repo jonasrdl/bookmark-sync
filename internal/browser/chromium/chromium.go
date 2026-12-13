@@ -1,5 +1,3 @@
-// Package chromium reads and writes the bookmarks of Chromium based browsers
-// (Chrome, Chromium, Brave, Edge, Vivaldi).
 package chromium
 
 import (
@@ -25,40 +23,31 @@ const (
 	defaultProfile       = "Default"
 )
 
-// Keys of the permanent folders in the Bookmarks file.
 const (
 	rootToolbar = "bookmark_bar"
 	rootOther   = "other"
 	rootMobile  = "synced"
 )
 
-// Browser is a Chromium based browser.
 type Browser struct {
 	name, displayName string
 	dataDir           string
 }
 
-// New returns the browser for a variant, using the default data directory of
-// the current OS.
 func New(v Variant) *Browser {
 	return &Browser{name: v.Name, displayName: v.DisplayName, dataDir: v.dataDir(currentEnvironment())}
 }
 
-// NewWithDataDir returns a browser that uses the given user data directory.
 func NewWithDataDir(name, displayName, dataDir string) *Browser {
 	return &Browser{name: name, displayName: displayName, dataDir: dataDir}
 }
 
-// Name implements browser.Browser.
 func (b *Browser) Name() string { return b.name }
 
-// DisplayName implements browser.Browser.
 func (b *Browser) DisplayName() string { return b.displayName }
 
-// DataDir implements browser.Browser.
 func (b *Browser) DataDir() string { return b.dataDir }
 
-// Accepts implements browser.Browser.
 func (b *Browser) Accepts(u string) bool {
 	lower := strings.ToLower(u)
 	for _, prefix := range []string{"place:", "moz-extension:", "about:"} {
@@ -69,9 +58,6 @@ func (b *Browser) Accepts(u string) bool {
 	return true
 }
 
-// Profiles implements browser.Browser. Profiles are taken from the
-// "Local State" file; if it does not exist, profile directories are detected
-// by their content.
 func (b *Browser) Profiles() ([]browser.Profile, error) {
 	data, err := os.ReadFile(filepath.Join(b.dataDir, localStateFile))
 	switch {
@@ -142,7 +128,6 @@ func (b *Browser) scanProfiles() ([]browser.Profile, error) {
 	return profiles, nil
 }
 
-// sortProfiles sorts "Default" first, then "Profile 2" before "Profile 10".
 func sortProfiles(profiles []browser.Profile) {
 	rank := func(id string) (int, string) {
 		if id == defaultProfile {
@@ -163,9 +148,6 @@ func sortProfiles(profiles []browser.Profile) {
 	})
 }
 
-// Read implements browser.Browser. Bookmarks stored in the account storage
-// (bookmarks of a signed in Google account that are not synced to the
-// device) are included.
 func (b *Browser) Read(p browser.Profile) (*bookmark.Tree, error) {
 	f, err := readFile(filepath.Join(p.Path, bookmarksFile))
 	if err != nil {
@@ -182,7 +164,6 @@ func (b *Browser) Read(p browser.Profile) (*bookmark.Tree, error) {
 	return tree, nil
 }
 
-// Open implements browser.Browser.
 func (b *Browser) Open(p browser.Profile) (browser.Store, error) {
 	if b.running() {
 		return nil, fmt.Errorf("%w: please quit %s first", browser.ErrRunning, b.displayName)
@@ -195,24 +176,57 @@ func (b *Browser) Open(p browser.Profile) (browser.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &store{browser: b, path: path, file: f}, nil
+	account, err := readFile(filepath.Join(p.Path, accountBookmarksFile))
+	if err != nil {
+		return nil, err
+	}
+	var known []string
+	if account.exists {
+		for _, r := range account.tree.Roots() {
+			bookmark.Walk(r.Node, func(n *bookmark.Node) {
+				if !n.Folder {
+					known = append(known, n.URL)
+				}
+			})
+		}
+	}
+	return &store{path: path, file: f, known: known}, nil
 }
 
-// running reports whether the browser holds the lock of its user data
-// directory.
+// On macOS and Linux, SingletonLock is a symlink to "<hostname>-<pid>" that a
+// crashed browser leaves behind. On Windows, lockfile is deleted by the OS when
+// the browser exits.
 func (b *Browser) running() bool {
-	// SingletonLock is a symlink on macOS and Linux, lockfile is used on Windows.
-	return browser.Exists(filepath.Join(b.dataDir, "SingletonLock")) ||
-		browser.Exists(filepath.Join(b.dataDir, "lockfile"))
+	if target, err := os.Readlink(filepath.Join(b.dataDir, "SingletonLock")); err == nil {
+		return lockHeld(target)
+	}
+	return browser.Exists(filepath.Join(b.dataDir, "lockfile"))
+}
+
+func lockHeld(target string) bool {
+	i := strings.LastIndexByte(target, '-')
+	if i < 0 {
+		return true
+	}
+	pid, err := strconv.Atoi(target[i+1:])
+	if err != nil {
+		return true
+	}
+	if host, err := os.Hostname(); err != nil || host != target[:i] {
+		return true
+	}
+	return browser.ProcessAlive(pid)
 }
 
 type store struct {
-	browser *Browser
-	path    string
-	file    *file
+	path  string
+	file  *file
+	known []string
 }
 
 func (s *store) Tree() *bookmark.Tree { return s.file.tree }
+
+func (s *store) Known() []string { return s.known }
 
 func (s *store) Close() error { return nil }
 
@@ -235,8 +249,6 @@ func (s *store) Save() (string, error) {
 	return backup, nil
 }
 
-// file is a parsed Bookmarks file. Unknown fields are kept, so that writing
-// the file back does not lose any information.
 type file struct {
 	exists bool
 	top    map[string]json.RawMessage
@@ -245,7 +257,7 @@ type file struct {
 }
 
 func readFile(path string) (*file, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // path is inside the browser profile
+	data, err := os.ReadFile(path) //nolint:gosec
 	if errors.Is(err, os.ErrNotExist) {
 		return newFile(), nil
 	}
@@ -259,7 +271,6 @@ func readFile(path string) (*file, error) {
 	return f, nil
 }
 
-// newFile returns an empty bookmarks file as created by a new profile.
 func newFile() *file {
 	root := func(id, name, guid string) *bookmark.Node {
 		return &bookmark.Node{
@@ -304,7 +315,6 @@ func parseFile(data []byte) (*file, error) {
 		}
 		*dst = n
 	}
-	// Make sure all permanent folders exist.
 	if f.tree.Toolbar == nil {
 		f.tree.Toolbar = empty.Toolbar
 	}
@@ -350,7 +360,6 @@ func parseNode(raw json.RawMessage) (*bookmark.Node, error) {
 	return n, nil
 }
 
-// encode serializes the file and recomputes its checksum. New nodes get an ID.
 func (f *file) encode(now time.Time) ([]byte, error) {
 	e := &encoder{sum: newChecksum(), now: now}
 	for _, r := range f.tree.Roots() {
@@ -359,6 +368,13 @@ func (f *file) encode(now time.Time) ([]byte, error) {
 				e.nextID = id + 1
 			}
 		})
+	}
+	for k, raw := range f.roots {
+		if k != rootToolbar && k != rootOther && k != rootMobile {
+			if id := maxRawID(raw); id >= e.nextID {
+				e.nextID = id + 1
+			}
+		}
 	}
 	if e.nextID < 4 {
 		e.nextID = 4 // IDs 1-3 are used by the permanent folders.
@@ -386,6 +402,34 @@ func (f *file) encode(now time.Time) ([]byte, error) {
 		top["version"] = 1
 	}
 	return json.MarshalIndent(top, "", "   ")
+}
+
+func maxRawID(raw json.RawMessage) int64 {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return 0
+	}
+	var maxID int64
+	var walk func(any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case map[string]any:
+			if s, ok := t["id"].(string); ok {
+				if id, err := strconv.ParseInt(s, 10, 64); err == nil && id > maxID {
+					maxID = id
+				}
+			}
+			for _, c := range t {
+				walk(c)
+			}
+		case []any:
+			for _, c := range t {
+				walk(c)
+			}
+		}
+	}
+	walk(v)
+	return maxID
 }
 
 type encoder struct {
@@ -480,7 +524,6 @@ func formatTime(t time.Time) string {
 	return strconv.FormatInt(t.UnixMicro()+windowsEpochOffset, 10)
 }
 
-// newGUID returns a random version 4 UUID.
 func newGUID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])

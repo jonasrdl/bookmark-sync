@@ -18,7 +18,7 @@ func urlHash(u string) int64 {
 		return int64(strHash)
 	}
 	prefixHash := uint64(hashString(head[:i]) & 0xFFFF)
-	return int64(prefixHash<<32 + uint64(strHash)) //nolint:gosec // at most 48 bits
+	return int64(prefixHash<<32 + uint64(strHash)) //nolint:gosec
 }
 
 // hashString is PlacesHashString from toolkit/components/places/Helpers.cpp:
@@ -32,8 +32,6 @@ func hashString(s string) uint32 {
 	return h
 }
 
-// revHost returns the reversed host name followed by a dot, as stored in
-// moz_places.rev_host ("www.example.com" -> "moc.elpmaxe.www.").
 func revHost(u string) string {
 	host := ""
 	if parsed, err := url.Parse(u); err == nil {
@@ -46,8 +44,6 @@ func revHost(u string) string {
 	return string(r) + "."
 }
 
-// origin returns prefix and host of a URL as stored in moz_origins, e.g.
-// ("https://", "www.example.com:8080").
 func origin(u string) (prefix, host string) {
 	i := strings.IndexByte(u, ':')
 	if i < 0 {

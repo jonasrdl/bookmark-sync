@@ -2,41 +2,33 @@ package bookmark
 
 import "time"
 
-// MenuFolderTitle is the name of the folder that receives the bookmarks menu
-// of the source when the destination has no bookmarks menu.
 const MenuFolderTitle = "Bookmarks Menu"
 
-// Addition describes a bookmark that a merge added to the destination.
 type Addition struct {
-	Path  string // folder path, e.g. "Toolbar/News"
+	Path  string
 	Title string
 	URL   string
 }
 
-// Result summarizes a merge.
 type Result struct {
 	Added   []Addition
-	Folders int // number of folders created
-	Skipped int // bookmarks the destination does not support
+	Folders int
+	Skipped int
 }
 
-// Options configure a merge.
 type Options struct {
-	// Accept reports whether the destination can store the given URL.
-	// If nil, all URLs are accepted.
 	Accept func(url string) bool
-	// Now is used for nodes without a creation date. Defaults to time.Now.
-	Now func() time.Time
+	Now    func() time.Time
+	Known  []string
 }
 
-// Merge adds all bookmarks of src that are missing in dst to dst. Bookmarks
-// are identified by their (normalized) URL, so a bookmark that exists anywhere
-// in dst is not added again. The folder structure of src is recreated; folders
-// are matched by title. Nothing is ever removed from dst.
 func Merge(dst, src *Tree, opts Options) Result {
 	m := &merger{seen: map[string]bool{}, opts: opts}
 	if m.opts.Now == nil {
 		m.opts.Now = time.Now
+	}
+	for _, u := range opts.Known {
+		m.seen[NormalizeURL(u)] = true
 	}
 	for _, r := range dst.Roots() {
 		Walk(r.Node, func(n *Node) {
@@ -74,7 +66,6 @@ func (m *merger) mergeRoot(dst, src *Node, path string) {
 	m.mergeChildren(dst, src, path)
 }
 
-// mergeAsFolder merges src into a sub folder of dst with the given title.
 func (m *merger) mergeAsFolder(dst, src *Node, title, path string) {
 	target := findFolder(dst, title)
 	created := target == nil

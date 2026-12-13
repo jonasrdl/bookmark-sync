@@ -3,6 +3,7 @@ package firefox
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,7 +12,6 @@ import (
 	"github.com/jonasrdl/bookmark-sync/internal/browser"
 )
 
-// schema is the relevant part of a current places.sqlite.
 const schema = `
 CREATE TABLE moz_origins (id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, host TEXT NOT NULL,
 	frecency INTEGER NOT NULL, recalc_frecency INTEGER NOT NULL DEFAULT 0, alt_frecency INTEGER,
@@ -51,7 +51,11 @@ INSERT INTO moz_bookmarks (id, type, fk, parent, position, title, dateAdded, gui
 
 func setupProfile(t *testing.T) (*Browser, browser.Profile) {
 	t.Helper()
-	dir := t.TempDir()
+	return setupProfileIn(t, t.TempDir())
+}
+
+func setupProfileIn(t *testing.T, dir string) (*Browser, browser.Profile) {
+	t.Helper()
 	profileDir := filepath.Join(dir, "Profiles", "abcd.default-release")
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -125,7 +129,6 @@ func TestRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Separators and tags are not bookmarks.
 	if len(tree.Toolbar.Children) != 1 || tree.Toolbar.Children[0].Title != "Dev" {
 		t.Fatalf("toolbar = %+v", tree.Toolbar.Children)
 	}
@@ -213,7 +216,6 @@ func TestSave(t *testing.T) {
 	if len(goRow.guid) != 12 || goRow.syncStatus != syncStatusNew {
 		t.Errorf("guid/syncStatus = %q/%d", goRow.guid, goRow.syncStatus)
 	}
-	// An existing place is reused.
 	if visited.parent != 3 || visited.position != 2 || visited.foreignCount.Int64 != 1 {
 		t.Errorf("visited row = %+v", visited)
 	}
@@ -242,7 +244,6 @@ func TestSave(t *testing.T) {
 		t.Error("lastModified of changed folder not updated")
 	}
 
-	// The result can be read back and a second sync adds nothing.
 	tree, err := b.Read(p)
 	if err != nil {
 		t.Fatal(err)
@@ -275,8 +276,44 @@ func TestOpenFailsWhileLocked(t *testing.T) {
 	}
 }
 
+func TestSpecialCharactersInPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a b%20c#d")
+	b, p := setupProfileIn(t, dir)
+	s, err := b.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Tree().Count() != 2 {
+		t.Errorf("count = %d", s.Tree().Count())
+	}
+	if _, err := b.Read(p); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestStaleLockIsIgnored(t *testing.T) {
+	b, p := setupProfile(t)
+	if err := os.Symlink("127.0.0.1:+999999999", filepath.Join(p.Path, "lock")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := b.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	if err := os.Remove(filepath.Join(p.Path, "lock")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(fmt.Sprintf("127.0.0.1:+%d", os.Getpid()), filepath.Join(p.Path, "lock")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Open(p); !errors.Is(err, browser.ErrRunning) {
+		t.Errorf("err = %v, want ErrRunning", err)
+	}
+}
+
 func TestURLHash(t *testing.T) {
-	// Without a scheme only the 32 bit string hash is used.
 	if h := urlHash("abc"); h != int64(hashString("abc")) || h>>32 != 0 {
 		t.Errorf("urlHash(abc) = %d", h)
 	}
@@ -284,7 +321,6 @@ func TestURLHash(t *testing.T) {
 	if h>>32 != int64(hashString("https")&0xFFFF) || uint32(h) != hashString("https://example.com/") {
 		t.Errorf("urlHash = %x", h)
 	}
-	// Known value: hashString("a") = golden ratio * 'a'.
 	golden, a := uint32(0x9E3779B9), uint32('a')
 	if got := hashString("a"); got != golden*a {
 		t.Errorf("hashString(a) = %d", got)

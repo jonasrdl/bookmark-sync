@@ -3,16 +3,14 @@
 package firefox
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/jonasrdl/bookmark-sync/internal/browser"
 )
 
-// profileLocked reports whether a running Firefox uses the profile. Firefox
-// creates a symlink named "lock" that points to "<ip>:+<pid>".
 func profileLocked(profileDir string) bool {
 	target, err := os.Readlink(filepath.Join(profileDir, "lock"))
 	if err != nil {
@@ -23,9 +21,8 @@ func profileLocked(profileDir string) bool {
 		return false
 	}
 	pid, err := strconv.Atoi(pidStr)
-	if err != nil || pid <= 0 {
+	if err != nil {
 		return false
 	}
-	err = syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return browser.ProcessAlive(pid)
 }

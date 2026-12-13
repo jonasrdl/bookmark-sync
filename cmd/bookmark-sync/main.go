@@ -1,4 +1,3 @@
-// Command bookmark-sync copies bookmarks between browsers.
 package main
 
 import (
@@ -21,7 +20,6 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// browsers returns all supported browsers.
 func browsers() []browser.Browser {
 	list := make([]browser.Browser, 0, len(chromium.Variants)+1)
 	for _, v := range chromium.Variants {
@@ -59,7 +57,6 @@ func main() {
 	}
 }
 
-// explain adds hints for common problems.
 func explain(err error) string {
 	msg := err.Error()
 	if errors.Is(err, os.ErrPermission) && runtime.GOOS == "darwin" {
@@ -142,13 +139,24 @@ func runSync(out io.Writer, o syncOptions) error {
 	if err != nil {
 		return fmt.Errorf("reading %s bookmarks: %w", src.DisplayName(), err)
 	}
-	store, err := dst.Open(dstProfile)
-	if err != nil {
-		return fmt.Errorf("opening %s bookmarks: %w", dst.DisplayName(), err)
+	var (
+		dstTree *bookmark.Tree
+		known   []string
+		store   browser.Store
+	)
+	if o.dryRun {
+		if dstTree, err = dst.Read(dstProfile); err != nil {
+			return fmt.Errorf("reading %s bookmarks: %w", dst.DisplayName(), err)
+		}
+	} else {
+		if store, err = dst.Open(dstProfile); err != nil {
+			return fmt.Errorf("opening %s bookmarks: %w", dst.DisplayName(), err)
+		}
+		defer store.Close() //nolint:errcheck
+		dstTree, known = store.Tree(), store.Known()
 	}
-	defer store.Close() //nolint:errcheck // nothing to do on error
 
-	res := bookmark.Merge(store.Tree(), srcTree, bookmark.Options{Accept: dst.Accepts})
+	res := bookmark.Merge(dstTree, srcTree, bookmark.Options{Accept: dst.Accepts, Known: known})
 
 	fmt.Fprintf(out, "%s (%s) -> %s (%s)\n", src.DisplayName(), srcProfile, dst.DisplayName(), dstProfile)
 	if o.verbose || o.dryRun {
