@@ -1,12 +1,11 @@
+version: "2"
+
 linters:
   enable:
     - bodyclose
     - dupl
-    - gci
     - gocritic
     - gocyclo
-    - gofumpt
-    - goimports
     - gosec
     - importas
     - lll
@@ -15,7 +14,31 @@ linters:
     - nilerr
     - nosprintfhostport
     - revive
-    - stylecheck
     - unconvert
     - unparam
     - whitespace
+  settings:
+    lll:
+      line-length: 140
+  exclusions:
+    presets:
+      - comments
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - dupl
+          - gocyclo
+          - gosec
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+    - goimports
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
