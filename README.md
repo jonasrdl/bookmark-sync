@@ -8,6 +8,7 @@ Brave, Microsoft Edge and Vivaldi on macOS, Linux and Windows.
 - [Installation](#installation)
 - [Usage](#usage)
 - [How syncing works](#how-syncing-works)
+- [Architecture](#architecture)
 - [Command-Line Interface](#command-line-interface)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
@@ -71,6 +72,37 @@ For Chromium browsers the `Bookmarks` JSON file of the profile is updated
 (including its checksum); all other data in the file is kept. For Firefox the
 bookmarks are inserted into `places.sqlite`, so Firefox Sync uploads them like
 bookmarks created in the browser.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    SRC[("<b>Source browser</b><br/>Bookmarks / places.sqlite")]
+    DST[("<b>Destination browser</b><br/>Bookmarks / places.sqlite")]
+    T1["bookmark.Tree"]
+    T2["bookmark.Tree"]
+    MERGE{{"<b>bookmark.Merge</b><br/>add missing URLs<br/>keep folders"}}
+    OUT[("<b>Destination browser</b><br/>+ new bookmarks")]
+
+    SRC -->|"Read()"| T1
+    DST -->|"Open()"| T2
+    T1 --> MERGE
+    T2 --> MERGE
+    MERGE -->|"Save()<br/>backup → write"| OUT
+```
+
+| Package | Responsibility |
+| --- | --- |
+| `cmd/bookmark-sync` | Command-line interface, picks browsers and profiles |
+| `internal/bookmark` | Browser independent bookmark tree and the merge logic |
+| `internal/browser` | `Browser`/`Store` interface, profile lookup, backups, atomic writes |
+| `internal/browser/chromium` | Reads and writes the `Bookmarks` JSON file of Chromium based browsers |
+| `internal/browser/firefox` | Reads and writes bookmarks in Firefox' `places.sqlite` |
+
+`Read()`, `Open()` and `Save()` are implemented per browser in
+`internal/browser/chromium` and `internal/browser/firefox`; the merge only sees
+the browser independent `bookmark.Tree`. Adding a browser means implementing
+`browser.Browser` and registering it in `cmd/bookmark-sync`.
 
 ## Command-Line Interface
 - `sync`: Copy missing bookmarks from one browser to another.
