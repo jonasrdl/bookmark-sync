@@ -1,0 +1,89 @@
+{
+   "checksum": "5a08861e1b67b30c7bba64ccb543ef4a",
+   "roots": {
+      "bookmark_bar": {
+         "children": [ {
+            "children": [ {
+               "date_added": "13441641215592342",
+               "date_last_used": "0",
+               "guid": "70f3460a-f133-49b2-9b91-a256f633cd62",
+               "id": "6",
+               "meta_info": {
+                  "power_bookmark_meta": ""
+               },
+               "name": "Go",
+               "type": "url",
+               "url": "https://go.dev/"
+            }, {
+               "date_added": "13441641215594404",
+               "date_last_used": "0",
+               "guid": "661f1071-38a8-4eb1-ab32-f0f4df943758",
+               "id": "7",
+               "meta_info": {
+                  "power_bookmark_meta": ""
+               },
+               "name": "Ünïcödé 日本",
+               "type": "url",
+               "url": "https://example.com/%C3%A4?x=1"
+            } ],
+            "date_added": "13441641215567377",
+            "date_last_used": "0",
+            "date_modified": "13441641215594404",
+            "guid": "10fa2f8a-2779-45e3-b952-aadd14c663ea",
+            "id": "5",
+            "name": "Ordner Ä 🚀",
+            "type": "folder"
+         }, {
+            "date_added": "13441641215601235",
+            "date_last_used": "0",
+            "guid": "3562e5eb-b6cf-4b98-a9f1-fe8145b3400a",
+            "id": "8",
+            "meta_info": {
+               "power_bookmark_meta": ""
+            },
+            "name": "HN",
+            "type": "url",
+            "url": "https://news.ycombinator.com/"
+         } ],
+         "date_added": "13441641213495605",
+         "date_last_used": "0",
+         "date_modified": "13441641215601235",
+         "guid": "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
+         "id": "1",
+         "name": "Lesezeichenleiste",
+         "type": "folder"
+      },
+      "other": {
+         "children": [ {
+            "date_added": "13441641215601721",
+            "date_last_used": "0",
+            "guid": "ab1d03ad-73c0-43f6-9383-6af7b7164708",
+            "id": "9",
+            "meta_info": {
+               "power_bookmark_meta": ""
+            },
+            "name": "Other one",
+            "type": "url",
+            "url": "https://example.org/"
+         } ],
+         "date_added": "13441641213495605",
+         "date_last_used": "0",
+         "date_modified": "13441641215601721",
+         "guid": "82b081ec-3dd3-529c-8475-ab6c344590dd",
+         "id": "2",
+         "name": "Andere Lesezeichen",
+         "type": "folder"
+      },
+      "synced": {
+         "children": [  ],
+         "date_added": "13441641213495605",
+         "date_last_used": "0",
+         "date_modified": "0",
+         "guid": "4cf2e351-0e85-532b-bb37-df045d8f8d0f",
+         "id": "3",
+         "name": "Mobile Lesezeichen",
+         "type": "folder"
+      }
+   },
+   "version": 1
+}

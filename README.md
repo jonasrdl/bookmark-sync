@@ -1,65 +1,104 @@
 # Bookmark Sync
-Bookmark Sync is a command-line tool that allows you to synchronize bookmarks between different web browsers, currently supporting Chromium and Firefox.
+
+Bookmark Sync is a command-line tool that copies bookmarks between web browsers.
+It supports Firefox and the Chromium based browsers Google Chrome, Chromium,
+Brave, Microsoft Edge and Vivaldi on macOS, Linux and Windows.
 
 ## Table of Contents
-- [Installation](https://github.com/jonasrdl/bookmark-sync/tree/main#installation)
-- [Usage](https://github.com/jonasrdl/bookmark-sync/tree/main#usage)
-- [Command-Line Interface](https://github.com/jonasrdl/bookmark-sync/tree/main#command-line-interface)
-- [Syncing Process](https://github.com/jonasrdl/bookmark-sync/tree/main#syncing-process)
-- [Listing Available Profiles](https://github.com/jonasrdl/bookmark-sync#listing-available-profiles)
-- [Contributing](https://github.com/jonasrdl/bookmark-sync/tree/main#contributing)
+- [Installation](#installation)
+- [Usage](#usage)
+- [How syncing works](#how-syncing-works)
+- [Command-Line Interface](#command-line-interface)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+- [Contributing](#contributing)
 
+## Installation
+Bookmark Sync requires Go 1.26 or newer (https://go.dev/dl/). It is written in
+pure Go, so no C compiler is needed.
 
-### Installation
-Bookmark Sync requires Go to be installed on your system. You can download and install Go from the official website: https://golang.org/dl/
+```sh
+go install github.com/jonasrdl/bookmark-sync/cmd/bookmark-sync@latest
+```
 
-To install Bookmark Sync, follow these steps:
+Or build it from source:
 
-1. Clone the repository:
-`git clone https://github.com/jonasrdl/bookmark-sync.git`
-2. Navigate to the project directory:
-`cd bookmark-sync`
-3. Build the executable:
-`go build -o bookmark-sync cmd/bookmarksync/bookmarksync.go`
-4. Add the executable to your system's PATH if desired.
+```sh
+git clone https://github.com/jonasrdl/bookmark-sync.git
+cd bookmark-sync
+go build ./cmd/bookmark-sync
+```
 
-### Usage
-Bookmark Sync provides a command-line interface (CLI) that allows you to sync bookmarks between different browsers. Here's how you can use it:
+## Usage
+1. **Quit the destination browser.** Bookmark Sync refuses to write while it is
+   running, because the browser would overwrite the changes. The source browser
+   may stay open.
+2. Preview what would be added:
+   ```sh
+   bookmark-sync sync --from=chrome --to=firefox --dry-run
+   ```
+3. Sync:
+   ```sh
+   bookmark-sync sync --from=chrome --to=firefox
+   ```
 
+Profiles of the same browser can be synced as well:
 
-`bookmark-sync sync --from=chromium --to=firefox`   
-This command will sync bookmarks from Chromium to Firefox. You can replace chromium and firefox with your desired source and destination browsers.   
-Currently available browsers are Chromium and Firefox. (More will follow).
+```sh
+bookmark-sync sync --from=chrome --source-profile="Profile 1" --to=chrome --dest-profile=Default
+```
 
-### Command-Line Interface
-Bookmark Sync CLI supports the following commands:
+Supported browser names: `chrome`, `chromium`, `brave`, `edge`, `vivaldi`, `firefox`.
 
-- `sync`: Sync bookmarks between browsers.
-  - Flags:
-    - --from: Source browser (chromium or firefox)
-    - --to: Destination browser (chromium or firefox)
-- `list-profiles`: List available profiles for a specific browser. **(Currently only for Firefox)**
-  - Flags:
-    - `--browser`: Browser for which to list profiles (e.g. firefox)
-    
-    
-  
-### Syncing Process
-Bookmark Sync reads bookmarks from the source browser and merges them with the bookmarks in the destination browser. The merging process ensures that existing bookmarks are preserved, and new bookmarks are added.   
-1. The source bookmarks are read from the source browser (Chromium or Firefox).
-2. The destination bookmarks are read from the destination browser.
-3. The bookmarks are merged, and duplicates are eliminated.
-4. The merged bookmarks are written back to the destination browser.
+## How syncing works
+- Bookmarks of the source that are missing in the destination are **added**.
+  Bookmarks are compared by URL, so a bookmark that exists anywhere in the
+  destination (even in another folder) is not added again.
+- Nothing in the destination is changed, moved or deleted. Running the sync
+  twice is safe.
+- The folder structure is kept: the bookmarks toolbar goes to the bookmarks
+  toolbar, "Other bookmarks" to "Other bookmarks" and mobile bookmarks to
+  mobile bookmarks. Folders are matched by name. Firefox' bookmarks menu goes
+  into a folder "Bookmarks Menu" in "Other bookmarks" of Chromium browsers.
+- Internal pages of a browser (e.g. `chrome://settings` or Firefox `place:`
+  queries) are skipped when the other browser cannot open them.
+- Before writing, a backup is created next to the bookmarks file
+  (`Bookmarks.bookmark-sync-<time>.bak` or
+  `places.sqlite.bookmark-sync-<time>.bak`). To restore it, quit the browser
+  and copy the backup over the original file.
 
-### Listing Available Profiles
-You can use the `list-profiles` command to list available profiles for a specific browser.
-Please note that listing Chromium profiles is **currently** not supported in the current version due to limitations.
-Chromium will follow in the future.
+For Chromium browsers the `Bookmarks` JSON file of the profile is updated
+(including its checksum); all other data in the file is kept. For Firefox the
+bookmarks are inserted into `places.sqlite`, so Firefox Sync uploads them like
+bookmarks created in the browser.
 
-`bookmark-sync list-profiles --browser=firefox`   
-This command will list all available profiles for Firefox browser.
+## Command-Line Interface
+- `sync`: Copy missing bookmarks from one browser to another.
+  - `--from`: source browser (required)
+  - `--to`: destination browser (required)
+  - `--source-profile`, `--dest-profile`: profile directory or display name
+    (default: the browser's default profile)
+  - `--dry-run`, `-n`: only show what would be added
+  - `--verbose`, `-v`: list every added bookmark
+- `list-profiles --browser=<browser>`: List the profiles of a browser.
+- `list-browsers`: List the supported browsers and where their data was found.
 
-### Contributing
+## Troubleshooting
+- **"browser is running"**: quit the destination browser completely (on macOS
+  with ⌘Q) and try again.
+- **"operation not permitted" on macOS**: macOS protects the data of some
+  browsers (e.g. Chrome). Grant your terminal app "Full Disk Access" in
+  System Settings → Privacy & Security.
+- **Chrome Sync**: bookmarks written to the local profile are uploaded by
+  Chrome Sync on the next start, like bookmarks you add manually.
+
+## Development
+```sh
+go test ./...
+golangci-lint run
+```
+
+## Contributing
 Contributions are welcome! If you'd like to contribute to Bookmark Sync, please follow these steps:
 
 1. Fork the repository on GitHub.
